@@ -4105,7 +4105,13 @@ function App(){
 
   const q=search.toLowerCase();
   const activeLeads = leads.filter(l=>!l.archived);
-  const filteredLeads = activeLeads.filter(l=>!q||l.name.toLowerCase().includes(q)||(l.phone||"").includes(q)||(l.email||"").toLowerCase().includes(q));
+  // Recherche : nom, email, ou numéro de téléphone quel que soit le format (+33 6…, 06 …, 0033…, avec ou sans espaces)
+  // — aussi sur les numéros des colocataires et garants de la fiche
+  const qTel = /^[\s\d+().-]+$/.test(q) ? normPhone(q).replace(/^0/,"") : "";
+  const telMatch = (p) => { const n=normPhone(p); return !!n && n.indexOf(qTel)!==-1; };
+  const filteredLeads = activeLeads.filter(l=>!q
+    ||(l.name||"").toLowerCase().includes(q)||(l.email||"").toLowerCase().includes(q)
+    ||(qTel.length>=3 && (telMatch(l.phone)||asArray(l.personnes).concat(asArray(l.garants)).some(p=>p&&telMatch(p.tel||p.phone)))));
 
   // Vue par rôle : admin (Charles) voit tout le pipeline ; Emmy/Aya seulement leurs leads.
   // L'onglet "En recherche" reste commun à tout le monde (non filtré).
