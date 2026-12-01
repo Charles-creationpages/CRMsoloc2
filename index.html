@@ -267,16 +267,45 @@ const splitName = (l) => {
 const prenomOf = (l) => splitName(l||{}).prenom;
 const montantTTCOf = (l, lettre) => (l.montantArchive!=null && l.montantArchive!=="") ? Number(l.montantArchive) : (lettre && lettre.montant) ? Number(lettre.montant) : prestationFromLead(l).ttc;
 
+// ─── Adresse du bien loué : rue + code postal + ville (adresseRue / adresseCP / adresseVille ; adresseBien = texte complet) ───
+const VILLES_CP = {"69001":"Lyon","69002":"Lyon","69003":"Lyon","69004":"Lyon","69005":"Lyon","69006":"Lyon","69007":"Lyon","69008":"Lyon","69009":"Lyon",
+  "69100":"Villeurbanne","69200":"Vénissieux","69300":"Caluire-et-Cuire","69500":"Bron","69120":"Vaulx-en-Velin","69800":"Saint-Priest","69130":"Écully",
+  "69160":"Tassin-la-Demi-Lune","69600":"Oullins","69110":"Sainte-Foy-lès-Lyon","69140":"Rillieux-la-Pape","69150":"Décines-Charpieu","69190":"Saint-Fons",
+  "69230":"Saint-Genis-Laval","69340":"Francheville","69350":"La Mulatière","69570":"Dardilly","69410":"Champagne-au-Mont-d'Or","69450":"Saint-Cyr-au-Mont-d'Or",
+  "69760":"Limonest","69740":"Genas","69680":"Chassieu","69330":"Meyzieu","69960":"Corbas","69780":"Mions","69310":"Pierre-Bénite","69250":"Neuville-sur-Saône"};
+const adresseDe = (l) => {
+  if(l.adresseRue||l.adresseCP||l.adresseVille) return {rue:l.adresseRue||"", cp:l.adresseCP||"", ville:l.adresseVille||""};
+  const t=String(l.adresseBien||"").trim(); const m=/^(.*?)[,\s]+(\d{5})\s*,?\s*(.*)$/.exec(t);
+  return m ? {rue:m[1].replace(/[,\s]+$/,""), cp:m[2], ville:m[3].trim()||VILLES_CP[m[2]]||""} : {rue:t, cp:"", ville:""};
+};
+const adresseTexte = (a) => [a.rue.trim(), [a.cp.trim(), a.ville.trim()].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+const adresseComplete = (a) => !!a.rue.trim() && /^\d{5}$/.test(a.cp.trim()) && !!a.ville.trim();
+const adresseChamps = (a) => ({adresseRue:a.rue.trim(), adresseCP:a.cp.trim(), adresseVille:a.ville.trim(), adresseBien:adresseTexte(a)});
+function AdresseFields({value, onChange, compact}){
+  const set=(k,v)=>{ const n={...value,[k]:v}; if(k==="cp"){ const d=v.replace(/\D/g,"").slice(0,5); n.cp=d; if(d.length===5&&VILLES_CP[d]&&(!value.ville||Object.values(VILLES_CP).includes(value.ville))) n.ville=VILLES_CP[d]; } onChange(n); };
+  const cpKo = value.cp && !/^\d{5}$/.test(value.cp);
+  return(<div>
+    <input className="fi" placeholder="N° et rue (+ bâtiment, étage, appartement si besoin)" value={value.rue} onChange={e=>set("rue",e.target.value)}/>
+    <div style={{display:"grid",gridTemplateColumns:"120px 1fr",gap:8,marginTop:8}}>
+      <div><input className="fi" inputMode="numeric" placeholder="Code postal" value={value.cp} onChange={e=>set("cp",e.target.value)} style={cpKo?{borderColor:"var(--red)",background:"#FEF2F2"}:{}}/>{cpKo&&<div style={{fontSize:11,color:"var(--red)",fontWeight:700,marginTop:3}}>5 chiffres</div>}</div>
+      <input className="fi" placeholder="Ville" value={value.ville} onChange={e=>set("ville",e.target.value)}/>
+    </div>
+    {!compact&&adresseComplete(value)&&<div style={{background:"#fff",border:"1px dashed var(--accent)",borderRadius:9,padding:"7px 10px",marginTop:8,fontSize:12}}>📍 Adresse enregistrée : <b>{adresseTexte(value)}</b></div>}
+  </div>);
+}
+
 function ArchiveEditModal({lead, montant, onClose, addToast}){
   const n0=splitName(lead);
-  const [f,setF]=useState({prenom:n0.prenom, nom:n0.nom, phone:lead.phone||"", email:lead.email||"", montant:montant!=null?String(montant):"", adresse:lead.adresseBien||""});
+  const [f,setF]=useState({prenom:n0.prenom, nom:n0.nom, phone:lead.phone||"", email:lead.email||"", montant:montant!=null?String(montant):""});
+  const [adr,setAdr]=useState(adresseDe(lead));
   const set=(k,v)=>setF(p=>({...p,[k]:v}));
   const save=()=>{
     const prenom=f.prenom.trim(), nom=f.nom.trim();
     if(!prenom&&!nom){ addToast("Renseigne au moins un nom ou un prénom","error"); return; }
     const m=String(f.montant).replace(",",".").trim();
     if(m!==""&&isNaN(parseFloat(m))){ addToast("Montant invalide","error"); return; }
-    const upd={ firstName:prenom, lastName:nom, name:(prenom+" "+nom).trim(), phone:f.phone.trim(), email:f.email.trim(), adresseBien:f.adresse.trim() };
+    if((adr.rue||adr.cp||adr.ville)&&!adresseComplete(adr)){ addToast("Adresse : complète la rue, le code postal (5 chiffres) et la ville","error"); return; }
+    const upd={ firstName:prenom, lastName:nom, name:(prenom+" "+nom).trim(), phone:f.phone.trim(), email:f.email.trim(), ...adresseChamps(adr) };
     const mNum=m===""?null:round2(parseFloat(m));
     if(mNum!==montant) upd.montantArchive=mNum;
     fsUpdateDoc(fsDocRef(db,"leads",lead.id),upd).then(()=>{ addToast("✓ Dossier mis à jour"); onClose(); }).catch(()=>addToast("Erreur","error"));
@@ -294,7 +323,7 @@ function ArchiveEditModal({lead, montant, onClose, addToast}){
           <div className="fg"><label className="fl">Email</label><input className="fi" type="email" value={f.email} onChange={e=>set("email",e.target.value)}/></div>
         </div>
         <div className="fg"><label className="fl">Montant de la prestation TTC (€)</label><input className="fi" type="number" value={f.montant} onChange={e=>set("montant",e.target.value)}/></div>
-        <div className="fg"><label className="fl">Adresse du bien loué</label><input className="fi" placeholder="N°, rue, code postal, ville" value={f.adresse} onChange={e=>set("adresse",e.target.value)}/></div>
+        <div className="fg"><label className="fl">Adresse du bien loué</label><AdresseFields value={adr} onChange={setAdr} compact/></div>
         <div className="fa">
           <button className="btn btn-g" onClick={onClose}>Annuler</button>
           <button className="btn btn-p" onClick={save}><Ic n="check" s={13}/>Enregistrer</button>
@@ -778,6 +807,7 @@ function LeadCard({lead, onOpen, onDragStart, onRelanceAction, onTogglePaid, isD
       </div>
       {critSummary&&<div style={{fontSize:lead.column==="en_recherche"?12:11,color:"var(--text2)",fontWeight:lead.column==="en_recherche"?700:600,marginBottom:5,...(lead.column==="en_recherche"?{whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}:{})}} title={lead.column==="en_recherche"?cr.secteur:undefined}>{critSummary}</div>}
       {lead.phone&&<div style={{fontSize:10.5,color:"var(--text3)"}}>📞 {lead.phone}</div>}
+      {lead.column==="valide"&&lead.adresseBien&&<div style={{fontSize:10.5,color:"var(--text2)",marginTop:2}}>📍 {lead.adresseBien}</div>}
       {lead.column!=="en_recherche"&&<div className="kb-badges" style={{marginTop:5}}>
         {lead.calendlyRdv&&<span style={chip("#EFF6FF","#1d4ed8")}>🗓 {lead.calendlyRdv.dateLabel}</span>}
         {lead.whatsappContact&&<span style={chip("#DCFCE7","#15803d")}>💬 {lead.whatsappContact.dateLabel||"WhatsApp"}</span>}
@@ -1064,7 +1094,7 @@ function LeadDetailModal({lead, gateTarget, onClose, onSave, onDelete, dupePartn
     const nm=splitName(lead);
     return { name:lead.name, firstName:nm.prenom, lastName:nm.nom,
       phone:lead.phone||"", email:lead.email||"",
-      notes:lead.notes||"", column:gateTarget?"en_recherche":lead.column, assignedTo:asArray(lead.assignedTo), criteria:c, adresseBien:lead.adresseBien||"", tarifExceptionnel:lead.tarifExceptionnel!=null?String(lead.tarifExceptionnel):"",
+      notes:lead.notes||"", column:gateTarget?"en_recherche":lead.column, assignedTo:asArray(lead.assignedTo), criteria:c, adresseBien:lead.adresseBien||"", adr:adresseDe(lead), tarifExceptionnel:lead.tarifExceptionnel!=null?String(lead.tarifExceptionnel):"",
       personnes:asArray(lead.personnes).map(o=>({nom:"",tel:"",mail:"",lien:"",...o})), garants:asArray(lead.garants).map(o=>({nom:"",tel:"",mail:"",lien:"",...o})) };
   });
   const [err,setErr]=useState("");
@@ -1155,7 +1185,7 @@ function LeadDetailModal({lead, gateTarget, onClose, onSave, onDelete, dupePartn
         </div>
         <PeopleEditor title="Autres personnes du dossier" addLabel="+ Ajouter une personne" withLien lienOptions={LIENS_PERSONNE} list={form.personnes} onChange={v=>setForm(p=>({...p,personnes:v}))}/>
         <PeopleEditor title="Garants" addLabel="+ Ajouter un garant" withLien list={form.garants} onChange={v=>setForm(p=>({...p,garants:v}))}/>
-        {lead.column==="valide"&&<div className="fg"><label className="fl">Adresse du bien loué</label><input className="fi" placeholder="N°, rue, code postal, ville" value={form.adresseBien} onChange={e=>setForm(p=>({...p,adresseBien:e.target.value}))}/></div>}
+        {lead.column==="valide"&&<div className="fg"><label className="fl">Adresse du bien loué</label><AdresseFields value={form.adr} onChange={v=>setForm(p=>({...p,adr:v}))} compact/></div>}
 
         {lead.calendlyRdv&&(
           <>
@@ -1446,7 +1476,65 @@ function HonorairesCalc({surface, onSelect}){
 // ─── BIEN FORM MODAL ─────────────────────────────────────────────────────
 const blankBien = {typologie:"",surface:"",loyerCC:"",loyerHC:"",loyerHCEstime:false,rue:"",secteur:"",etage:"",dispoAsap:null,dateDisponibilite:"",meuble:null,atouts:[],description:"",honoSoloc:"890",photos:[],video:""};
 
-function BienFormModal({bien, onSave, onClose, onDelete}){
+// ─── Partenaire d'où vient un bien (interne : jamais dans le mail aux clients ni dans la fiche PDF) ───
+const partenaireNom = (p) => [p.prenom,p.nom].filter(Boolean).join(" ") || p.agence || "Partenaire";
+const initiales = (p) => ((p.prenom||"").charAt(0)+(p.nom||p.agence||"").charAt(0)).toUpperCase() || "?";
+function PartenairePicker({value, onChange, partenaires, user, addToast}){
+  const [q,setQ]=useState("");
+  const [open,setOpen]=useState(false);
+  const [manuel,setManuel]=useState(false);
+  const [m,setM]=useState({prenom:"",nom:"",agence:"",phone:"",email:""});
+  const [enregistrer,setEnregistrer]=useState(true);
+  const nq=q.trim().toLowerCase(), qTel=/^[\s\d+().-]+$/.test(nq)?normPhone(nq).replace(/^0/,""):"";
+  const liste=asArray(partenaires).filter(p=>!nq || [p.prenom,p.nom,p.agence,p.email].join(" ").toLowerCase().includes(nq) || (qTel.length>=3&&normPhone(p.phone).includes(qTel)))
+    .sort((a,b)=>partenaireNom(a).localeCompare(partenaireNom(b))).slice(0,40);
+  const choisir=(p)=>{ onChange({id:p.id||"", prenom:p.prenom||"", nom:p.nom||"", agence:p.agence||"", phone:p.phone||"", email:p.email||"", ajoutePar:emailToRole(user.email), ajouteLe:nowISO()}); setOpen(false); setQ(""); setManuel(false); };
+  const validerManuel=()=>{
+    if(!(m.prenom.trim()||m.nom.trim())||!m.agence.trim()) return addToast("Renseigne au moins le nom et l'agence du partenaire","error");
+    const p={prenom:m.prenom.trim(),nom:m.nom.trim(),agence:m.agence.trim(),phone:m.phone.trim(),email:m.email.trim().toLowerCase()};
+    if(!enregistrer) return choisir(p);
+    fsAddDoc(fsCollection(db,"partenaires"),{...p,owner:emailToRole(user.email),createdBy:user.email,createdAt:nowISO()})
+      .then(ref=>{ addToast("✓ Partenaire ajouté aussi dans Partenaires"); choisir({...p,id:ref.id}); setM({prenom:"",nom:"",agence:"",phone:"",email:""}); })
+      .catch(()=>addToast("Erreur d'ajout du partenaire","error"));
+  };
+  if(value&&!manuel) return(
+    <div style={{background:"#fff",border:"1.5px solid var(--green)",borderRadius:10,padding:"10px 12px",display:"flex",gap:12,alignItems:"center"}}>
+      <div style={{width:38,height:38,borderRadius:"50%",background:"var(--ardoise)",color:"#fff",fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{initiales(value)}</div>
+      <div style={{flex:1,minWidth:0}}><b>{partenaireNom(value)}</b>{value.agence?" · "+value.agence:""}<div style={{fontSize:11.5,color:"var(--text2)"}}>{value.phone?"📞 "+value.phone:""}{value.phone&&value.email?" · ":""}{value.email?"✉ "+value.email:""}</div></div>
+      <button type="button" className="btn btn-g btn-sm" onClick={()=>{ onChange(null); setOpen(true); }}>Changer</button>
+    </div>);
+  if(manuel) return(
+    <div>
+      <div style={{fontSize:12,fontWeight:800,marginBottom:6}}>＋ Ajout manuel du partenaire</div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:7}}>
+        <input className="fi" placeholder="Prénom" value={m.prenom} onChange={e=>setM(p=>({...p,prenom:e.target.value}))}/>
+        <input className="fi" placeholder="NOM" value={m.nom} onChange={e=>setM(p=>({...p,nom:e.target.value}))}/>
+        <input className="fi" style={{gridColumn:"span 2"}} placeholder="Agence" value={m.agence} onChange={e=>setM(p=>({...p,agence:e.target.value}))}/>
+        <input className="fi" placeholder="Téléphone" value={m.phone} onChange={e=>setM(p=>({...p,phone:e.target.value}))}/>
+        <input className="fi" placeholder="Email" value={m.email} onChange={e=>setM(p=>({...p,email:e.target.value}))}/>
+      </div>
+      <label style={{display:"flex",gap:7,alignItems:"center",fontSize:12,color:"var(--text2)",marginTop:8,cursor:"pointer"}}><input type="checkbox" checked={enregistrer} onChange={e=>setEnregistrer(e.target.checked)}/> L'enregistrer aussi dans l'onglet <b>Partenaires</b></label>
+      <div style={{display:"flex",gap:7,justifyContent:"flex-end",marginTop:8}}>
+        <button type="button" className="btn btn-g btn-sm" onClick={()=>setManuel(false)}>← Choisir dans la liste</button>
+        <button type="button" className="btn btn-p btn-sm" onClick={validerManuel}>Valider</button>
+      </div>
+    </div>);
+  return(
+    <div style={{position:"relative"}}>
+      <input className="fi" placeholder="🔎 Rechercher un partenaire (nom, agence, téléphone)… — facultatif" value={q} onFocus={()=>setOpen(true)} onChange={e=>{setQ(e.target.value);setOpen(true);}}/>
+      {open&&<div style={{background:"#fff",border:"1.5px solid var(--accent)",borderRadius:10,marginTop:4,maxHeight:260,overflowY:"auto",boxShadow:"0 8px 20px rgba(0,0,0,.12)"}}>
+        {liste.map(p=>(
+          <div key={p.id} onClick={()=>choisir(p)} style={{padding:"8px 11px",borderBottom:"1px solid var(--border)",display:"flex",justifyContent:"space-between",gap:8,cursor:"pointer",fontSize:12}}>
+            <div><b>{partenaireNom(p)}</b><div style={{color:"var(--text3)",fontSize:11}}>{p.agence||""}</div></div><span style={{color:"var(--text3)",fontSize:11,whiteSpace:"nowrap"}}>{p.phone||""}</span>
+          </div>))}
+        {!liste.length&&<div style={{padding:"8px 11px",fontSize:12,color:"var(--text3)"}}>Aucun partenaire trouvé.</div>}
+        <div onClick={()=>{ setManuel(true); setOpen(false); }} style={{padding:"9px 11px",borderTop:"1.5px dashed var(--border)",color:"var(--accent)",fontWeight:800,fontSize:12,background:"var(--bg)",cursor:"pointer"}}>＋ Partenaire pas encore enregistré — ajout manuel</div>
+        <div onClick={()=>setOpen(false)} style={{padding:"6px 11px",fontSize:11,color:"var(--text3)",textAlign:"right",cursor:"pointer"}}>Fermer</div>
+      </div>}
+    </div>);
+}
+
+function BienFormModal({bien, onSave, onClose, onDelete, partenaires, user, addToast}){
   const editing=!!bien;
   const [form,setForm]=useState(editing?{...blankBien,...bien, atouts:bienAtouts(bien), loyerCC:bienLoyerCC(bien), secteur:bienLoc(bien), rue:bienRue(bien), dispoAsap:bien.dispoAsap!==undefined?bien.dispoAsap:!bien.dateDisponibilite}:{...blankBien});
   const [uploading,setUploading]=useState(false);
@@ -1511,6 +1599,9 @@ function BienFormModal({bien, onSave, onClose, onDelete}){
       <div className="modal" style={{width:620}} onClick={e=>e.stopPropagation()}>
         <div className="modal-title">{editing?"Modifier le bien":"Ajouter un bien"}</div>
         {err&&<div className="ferr">{err}</div>}
+
+        <div className="modal-section" style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>D'où vient le bien ?<span style={{fontSize:9.5,fontWeight:800,background:"var(--ardoise)",color:"#fff",padding:"2px 8px",borderRadius:20,letterSpacing:0,textTransform:"none"}}>🔒 Interne — jamais envoyé</span></div>
+        <PartenairePicker value={form.partenaire||null} onChange={v=>set("partenaire",v)} partenaires={partenaires} user={user} addToast={addToast}/>
 
         <div className="modal-section">Le bien</div>
         <div className="fg">
@@ -1735,6 +1826,16 @@ function BienDetailModal({bien, onClose, onEdit, onSend, addToast}){
             </div>
           </div>
           <div className="bien-detail-right">
+            {bien.partenaire&&<div className="bc" style={{border:"2px solid var(--ardoise)",marginBottom:12}}>
+              <div className="bc-label" style={{color:"var(--ardoise)",display:"flex",justifyContent:"space-between",alignItems:"center"}}><span>🤝 Partenaire</span><span style={{fontSize:9.5,fontWeight:800,background:"var(--ardoise)",color:"#fff",padding:"2px 8px",borderRadius:20,letterSpacing:0,textTransform:"none"}}>🔒 Non visible par les clients</span></div>
+              <div style={{display:"flex",gap:12,alignItems:"center",marginTop:4}}>
+                <div style={{width:44,height:44,borderRadius:"50%",background:"var(--ardoise)",color:"#fff",fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{initiales(bien.partenaire)}</div>
+                <div><div className="brand-font" style={{fontSize:16,fontWeight:800}}>{partenaireNom(bien.partenaire)}</div><div style={{fontSize:12,color:"var(--text2)"}}>{bien.partenaire.agence||""}</div></div>
+              </div>
+              {bien.partenaire.phone&&<div style={{marginTop:8,fontSize:13}}>📞 <a href={"tel:"+bien.partenaire.phone} style={{color:"var(--accent)",fontWeight:700,textDecoration:"none"}}>{bien.partenaire.phone}</a></div>}
+              {bien.partenaire.email&&<div style={{marginTop:3,fontSize:13}}>✉ <a href={"mailto:"+bien.partenaire.email} style={{color:"var(--accent)",fontWeight:700,textDecoration:"none"}}>{bien.partenaire.email}</a></div>}
+              <div style={{fontSize:10.5,color:"var(--text2)",background:"var(--surface2)",borderRadius:8,padding:"5px 8px",marginTop:8}}>{bien.partenaire.ajoutePar?"Ajouté par "+(ASSIGNEES[bien.partenaire.ajoutePar]?ASSIGNEES[bien.partenaire.ajoutePar].label:"Charles")+(bien.partenaire.ajouteLe?" le "+fmtDate(bien.partenaire.ajouteLe):"")+" · ":""}Ni dans le mail envoyé aux clients, ni dans la fiche PDF.</div>
+            </div>}
             <div className="bc-row2">
               <div className="bc">
                 <div className="bc-label"><Ic n="plus" s={12}/>Loyer</div>
@@ -1907,6 +2008,8 @@ function BiensPage({user, newsletter, leads, addToast}){
   const [loading,setLoading]=useState(true);
   const [search,setSearch]=useState("");
   const [modal,setModal]=useState(null); // null | {type:'add'} | {type:'edit',bien} | {type:'detail',bien}
+  const [partenaires,setPartenaires]=useState([]);
+  useEffect(()=>fsOnSnapshot(fsCollection(db,"partenaires"),snap=>setPartenaires(snap.docs.map(d=>({id:d.id,...d.data()}))),()=>{}),[]);
 
   useEffect(()=>{
     const unsub=fsOnSnapshot(fsCollection(db,"biens"),snap=>{
@@ -1952,6 +2055,7 @@ function BiensPage({user, newsletter, leads, addToast}){
           <span className="bien-card-type">{typ}</span>
           <div className="bien-card-title">{bienLoc(b)||bienRue(b)||"—"}</div>
           <div className="bien-card-addr"><Ic n="pin" s={12}/>{bienRue(b)||"Rue non renseignée"}</div>
+          {b.partenaire&&<div style={{fontSize:11,color:"var(--text2)",marginTop:3}}>🤝 {b.partenaire.agence||partenaireNom(b.partenaire)}</div>}
           <div className="bien-card-bottom">
             <div><span className="bien-card-loyer">{bienLoyerCC(b)} €</span><span className="bien-card-loyer-sub"> CC/mois</span></div>
             <div className="bien-card-attrs">
@@ -1990,7 +2094,7 @@ function BiensPage({user, newsletter, leads, addToast}){
       </div>
 
       {(modal?.type==="add"||modal?.type==="edit")&&(
-        <BienFormModal bien={modal.type==="edit"?modal.bien:null} onSave={saveBien} onClose={()=>setModal(null)} onDelete={deleteBien}/>
+        <BienFormModal bien={modal.type==="edit"?modal.bien:null} onSave={saveBien} onClose={()=>setModal(null)} onDelete={deleteBien} partenaires={partenaires} user={user} addToast={addToast}/>
       )}
       {modal?.type==="detail"&&(
         <BienDetailModal bien={modal.bien} onClose={()=>setModal(null)} addToast={addToast}
@@ -2302,7 +2406,7 @@ function NewsletterKeepModal({lead, nlId, onClose, addToast}){
 function PapernestModal({lead, user, onClose, addToast}){
   const [called,setCalled]=useState(false);
   const [rdv,setRdv]=useState("");
-  const [adresse,setAdresse]=useState(lead.adresseBien||"");
+  const [adr,setAdr]=useState(adresseDe(lead));
   const [sending,setSending]=useState(false);
   const hasEmail=!!(lead.email||"").trim();
   const prenom=prenomOf(lead);
@@ -2319,11 +2423,12 @@ function PapernestModal({lead, user, onClose, addToast}){
   const confirm=()=>{
     if(!called){ addToast("Confirme d'abord l'appel pour l'annonce","error"); return; }
     if(!rdv){ addToast("Saisis la date et l'heure du RDV Papernest","error"); return; }
-    if(!adresse.trim()){ addToast("Saisis l'adresse du bien loué","error"); return; }
+    if(!adresseComplete(adr)){ addToast("Complète l'adresse du bien loué : rue, code postal (5 chiffres) et ville","error"); return; }
+    const adresse=adresseTexte(adr);
     const rdvLabel=fmtRdv(rdv);
     setSending(true);
     // RDV + adresse enregistrés tout de suite ; « mail envoyé » seulement si le script ne renvoie pas d'erreur
-    const base={ papernestRdv:{iso:rdv,label:rdvLabel}, papernestSender:roleOfEmail(user.email), adresseBien:adresse.trim() };
+    const base={ papernestRdv:{iso:rdv,label:rdvLabel}, papernestSender:roleOfEmail(user.email), ...adresseChamps(adr) };
     fsUpdateDoc(fsDocRef(db,"leads",lead.id),base).catch(()=>{});
     const done=(msg)=>{ fsUpdateDoc(fsDocRef(db,"leads",lead.id),{papernestEnvoye:true}).catch(()=>{}); setSending(false); addToast(msg); onClose(); };
     if(!VALIDATION_WEBAPP_URL||!hasEmail){ done(hasEmail?"Dossier validé (envoi non configuré)":"Dossier validé (pas d'email, mail non envoyé)"); return; }
@@ -2355,12 +2460,12 @@ function PapernestModal({lead, user, onClose, addToast}){
         </div>
         <div className="fg">
           <label className="fl">Adresse du bien loué *</label>
-          <input className="fi" placeholder="N°, rue, code postal, ville" value={adresse} onChange={e=>setAdresse(e.target.value)}/>
+          <AdresseFields value={adr} onChange={setAdr}/>
         </div>
         {!hasEmail&&<div style={{fontSize:12,color:"var(--red)",fontWeight:700,marginTop:8}}>⚠ Pas d'email sur la fiche : le mail ne pourra pas partir. Ajoute-le d'abord si tu veux l'envoyer.</div>}
         <div className="fa">
           <button className="btn btn-g" onClick={onClose}>Plus tard</button>
-          <button className="btn btn-p" onClick={confirm} disabled={sending}><Ic n="check" s={13}/>{sending?"Envoi…":"Valider & envoyer"}</button>
+          <button className="btn btn-p" onClick={confirm} disabled={sending} style={adresseComplete(adr)?{}:{opacity:.5}}><Ic n="check" s={13}/>{sending?"Envoi…":"Valider & envoyer"}</button>
         </div>
       </div>
     </div>
@@ -2461,9 +2566,9 @@ function ArchivesPage({leads, lettres, addToast, isMobile}){
   };
   const exportCSV=()=>{
     const esc=(v)=>{ const s=String(v==null?"":v); return /[";\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
-    const head=["Nom","Prénom","Téléphone","Email","Montant TTC","Adresse du bien","Validé le"];
-    const lines=rows.map(l=>{ const n=splitName(l); const m=montantTTCOf(l,lettreById[l.id]); return [n.nom,n.prenom,l.phone||"",l.email||"",m!=null?m:"",l.adresseBien||"",fmtDate(validatedISO(l))].map(esc).join(";"); });
-    lines.push(["TOTAL","","","",caTTC,rows.length+" dossier"+(rows.length>1?"s":""),""].map(esc).join(";"));
+    const head=["Nom","Prénom","Téléphone","Email","Montant TTC","Adresse","Code postal","Ville","Validé le"];
+    const lines=rows.map(l=>{ const n=splitName(l); const m=montantTTCOf(l,lettreById[l.id]); const a=adresseDe(l); return [n.nom,n.prenom,l.phone||"",l.email||"",m!=null?m:"",a.rue,a.cp,a.ville,fmtDate(validatedISO(l))].map(esc).join(";"); });
+    lines.push(["TOTAL","","","",caTTC,rows.length+" dossier"+(rows.length>1?"s":""),"","",""].map(esc).join(";"));
     const blob=new Blob(["\ufeff"+[head.join(";")].concat(lines).join("\n")],{type:"text/csv;charset=utf-8"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="archives-"+selMonth+".csv"; a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),1000);
@@ -2509,7 +2614,7 @@ function ArchivesPage({leads, lettres, addToast, isMobile}){
             </div>
 
             <div style={{overflowX:"auto"}}><table className="list-table">
-              <thead><tr><th>Nom</th><th>Prénom</th><th>Téléphone</th><th>Email</th><th>Montant TTC</th><th>Adresse du bien</th><th>Validé le</th><th style={{width:70}}></th></tr></thead>
+              <thead><tr><th>Nom</th><th>Prénom</th><th>Téléphone</th><th>Email</th><th>Montant TTC</th><th>Adresse</th><th>CP</th><th>Ville</th><th>Validé le</th><th style={{width:70}}></th></tr></thead>
               <tbody>
                 {rows.map(l=>{ const n=splitName(l); const m=montantTTCOf(l,lettreById[l.id]); return(
                   <tr key={l.id}>
@@ -2518,7 +2623,10 @@ function ArchivesPage({leads, lettres, addToast, isMobile}){
                     <td style={{whiteSpace:"nowrap"}}>{l.phone?<a href={"tel:"+l.phone} style={{color:"inherit"}}>{l.phone}</a>:"—"}</td>
                     <td>{l.email?<a href={"mailto:"+l.email} style={{color:"var(--accent)",fontWeight:700,textDecoration:"none"}}>{l.email}</a>:"—"}</td>
                     <td style={{whiteSpace:"nowrap",fontWeight:700}}>{m!=null?eurFmt(m):"—"}</td>
-                    <td style={{cursor:"pointer",minWidth:160}} onClick={()=>setEditing(l)} title="Modifier">{l.adresseBien||<span style={{color:"var(--red)",fontWeight:700,fontSize:12}}>+ Ajouter l'adresse</span>}</td>
+                    {(()=>{ const a=adresseDe(l); const manque=a.rue&&(!a.cp||!a.ville); return(<>
+                      <td style={{cursor:"pointer",minWidth:160}} onClick={()=>setEditing(l)} title="Modifier">{a.rue||<span style={{color:"var(--red)",fontWeight:700,fontSize:12}}>+ Ajouter l'adresse</span>}{manque&&<div style={{color:"#c2410c",fontWeight:700,fontSize:11}}>⚠ CP / ville manquants</div>}</td>
+                      <td style={{whiteSpace:"nowrap"}}>{a.cp||"—"}</td>
+                      <td>{a.ville||"—"}</td></>); })()}
                     <td style={{whiteSpace:"nowrap"}}>{fmtDate(validatedISO(l))}</td>
                     <td style={{whiteSpace:"nowrap"}}>
                       <button className="ib" onClick={()=>setEditing(l)} title="Modifier"><Ic n="edit" s={14}/></button>
@@ -4067,7 +4175,7 @@ function App(){
       if(nl && (nl.firstName!==newFirst || nl.lastName!==newLast || nl.name!==newName)) fsUpdateDoc(fsDocRef(db,"newsletter",nl.id),{firstName:newFirst, lastName:newLast, name:newName}).catch(()=>{});
     }
     fsUpdateDoc(fsDocRef(db,"leads",lead.id),{
-      name:newName, firstName:newFirst, lastName:newLast, phone:form.phone, email:form.email, notes:form.notes, adresseBien:(form.adresseBien||"").trim(),
+      name:newName, firstName:newFirst, lastName:newLast, phone:form.phone, email:form.email, notes:form.notes, ...(form.adr?adresseChamps(form.adr):{adresseBien:(form.adresseBien||"").trim()}),
       tarifExceptionnel:Number(form.tarifExceptionnel)>0?Number(form.tarifExceptionnel):null,
       personnes:cleanPeople(form.personnes), garants:cleanPeople(form.garants),
       criteria:form.criteria, column:effTarget, ...(colChanged?{columnAt:nowISO()}:{}), assignedTo:asArray(form.assignedTo), assignTouched:true, ...valExtra, ...ssExtra, ...evExtra, ...partageExtra,
