@@ -1701,6 +1701,7 @@ function BienFormModal({bien, onSave, onClose, onDelete, partenaires, user, addT
 
 // ─── BIEN DETAIL MODAL ────────────────────────────────────────────────────
 function BienDetailModal({bien, onClose, onEdit, onSend, addToast}){
+  const [descOuverte,setDescOuverte]=useState(false);
   const [photoIdx,setPhotoIdx]=useState(0);
   const photos=bien.photos||[];
   const prev=()=>setPhotoIdx(i=>i===0?photos.length-1:i-1);
@@ -1823,25 +1824,23 @@ function BienDetailModal({bien, onClose, onEdit, onSend, addToast}){
               <div className="bien-detail-title">{titre}</div>
               <div className="bien-detail-addr"><Ic n="pin" s={13}/>{addr||"Secteur non renseigné"}</div>
               {bien.video&&<a href={bien.video} target="_blank" rel="noreferrer" className="bien-detail-attr" style={{marginTop:8,display:"inline-flex",color:"var(--accent)"}}><Ic n="upload" s={12}/>Voir la vidéo</a>}
+              {bien.partenaire&&<div className="bc" style={{marginTop:12}} title={(bien.partenaire.ajoutePar?"Ajouté par "+(ASSIGNEES[bien.partenaire.ajoutePar]?ASSIGNEES[bien.partenaire.ajoutePar].label:"Charles")+(bien.partenaire.ajouteLe?" le "+fmtDate(bien.partenaire.ajouteLe):"")+" — ":"")+"jamais dans le mail aux clients ni dans la fiche PDF"}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}><div className="bc-label" style={{color:"var(--ardoise)",margin:0}}>🤝 Partenaire</div><span style={{fontSize:9,fontWeight:800,background:"var(--ardoise)",color:"#fff",padding:"2px 7px",borderRadius:20}}>🔒 Interne</span></div>
+                <div style={{display:"flex",gap:9,alignItems:"center",marginTop:6}}>
+                  <div style={{width:30,height:30,borderRadius:"50%",background:"var(--ardoise)",color:"#fff",fontWeight:800,fontSize:11,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{initiales(bien.partenaire)}</div>
+                  <div style={{minWidth:0,fontSize:12}}><b>{partenaireNom(bien.partenaire)}</b>{bien.partenaire.agence&&<span style={{color:"var(--text2)"}}> · {bien.partenaire.agence}</span>}
+                    <div style={{fontSize:11.5,wordBreak:"break-word"}}>{bien.partenaire.phone&&<a href={"tel:"+bien.partenaire.phone} style={{color:"var(--accent)",fontWeight:700,textDecoration:"none"}}>{bien.partenaire.phone}</a>}{bien.partenaire.phone&&bien.partenaire.email?" · ":""}{bien.partenaire.email&&<a href={"mailto:"+bien.partenaire.email} style={{color:"var(--accent)",fontWeight:700,textDecoration:"none"}}>{bien.partenaire.email}</a>}</div></div>
+                </div>
+              </div>}
             </div>
           </div>
           <div className="bien-detail-right">
-            {bien.partenaire&&<div className="bc" style={{border:"2px solid var(--ardoise)",marginBottom:12}}>
-              <div className="bc-label" style={{color:"var(--ardoise)",display:"flex",justifyContent:"space-between",alignItems:"center"}}><span>🤝 Partenaire</span><span style={{fontSize:9.5,fontWeight:800,background:"var(--ardoise)",color:"#fff",padding:"2px 8px",borderRadius:20,letterSpacing:0,textTransform:"none"}}>🔒 Non visible par les clients</span></div>
-              <div style={{display:"flex",gap:12,alignItems:"center",marginTop:4}}>
-                <div style={{width:44,height:44,borderRadius:"50%",background:"var(--ardoise)",color:"#fff",fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>{initiales(bien.partenaire)}</div>
-                <div><div className="brand-font" style={{fontSize:16,fontWeight:800}}>{partenaireNom(bien.partenaire)}</div><div style={{fontSize:12,color:"var(--text2)"}}>{bien.partenaire.agence||""}</div></div>
-              </div>
-              {bien.partenaire.phone&&<div style={{marginTop:8,fontSize:13}}>📞 <a href={"tel:"+bien.partenaire.phone} style={{color:"var(--accent)",fontWeight:700,textDecoration:"none"}}>{bien.partenaire.phone}</a></div>}
-              {bien.partenaire.email&&<div style={{marginTop:3,fontSize:13}}>✉ <a href={"mailto:"+bien.partenaire.email} style={{color:"var(--accent)",fontWeight:700,textDecoration:"none"}}>{bien.partenaire.email}</a></div>}
-              <div style={{fontSize:10.5,color:"var(--text2)",background:"var(--surface2)",borderRadius:8,padding:"5px 8px",marginTop:8}}>{bien.partenaire.ajoutePar?"Ajouté par "+(ASSIGNEES[bien.partenaire.ajoutePar]?ASSIGNEES[bien.partenaire.ajoutePar].label:"Charles")+(bien.partenaire.ajouteLe?" le "+fmtDate(bien.partenaire.ajouteLe):"")+" · ":""}Ni dans le mail envoyé aux clients, ni dans la fiche PDF.</div>
-            </div>}
             <div className="bc-row2">
               <div className="bc">
                 <div className="bc-label"><Ic n="plus" s={12}/>Loyer</div>
                 <div className="bc-val">{loyerCC} €</div>
                 <div className="bc-sub">Charges comprises</div>
-                <div className="bc-sub" style={{marginTop:4}}>Dépôt de garantie : {bien.loyerHCEstime?"environ ":""}{depot} €</div>
+                <div className="bc-sub" style={{marginTop:3}}>Dépôt : {bien.loyerHCEstime?"environ ":""}{depot} €</div>
               </div>
               <div className="bc">
                 <div className="bc-label"><Ic n="building" s={12}/>Atouts</div>
@@ -1850,17 +1849,15 @@ function BienDetailModal({bien, onClose, onEdit, onSend, addToast}){
                   :<div style={{fontSize:11,color:"var(--text3)",marginTop:4}}>Aucun atout</div>}
               </div>
             </div>
-            <div className="bc-row2">
-              <div className="bc">
-                <div className="bc-label"><Ic n="clock" s={12}/>Infos pratiques</div>
-                {dispoLabel&&<div className="info-item"><div className="info-item-label">Disponibilité</div><div className="info-item-val">{dispoLabel}</div></div>}
-                {bien.etage&&<div className="info-item"><div className="info-item-label">Étage</div><div className="info-item-val">{bien.etage}</div></div>}
-                <div className="info-item"><div className="info-item-label">État</div><div className="info-item-val"><span className={bien.meuble?"meuble-tag":""} style={bien.meuble?{}:{fontWeight:700}}>{bien.meuble?"Meublé":"Vide"}</span></div></div>
-              </div>
-              <div className="bc">
-                <div className="bc-label"><Ic n="history" s={12}/>Description</div>
-                <div style={{fontSize:12,color:"var(--text2)",lineHeight:1.5,marginTop:4}}>{bien.description||<span style={{color:"var(--text3)",fontStyle:"italic"}}>Aucune description</span>}</div>
-              </div>
+            <div className="bc" style={{display:"flex",gap:26,flexWrap:"wrap",alignItems:"center"}}>
+                {dispoLabel&&<div className="info-item" style={{margin:0}}><div className="info-item-label">Disponibilité</div><div className="info-item-val">{dispoLabel}</div></div>}
+                {bien.etage&&<div className="info-item" style={{margin:0}}><div className="info-item-label">Étage</div><div className="info-item-val">{bien.etage}</div></div>}
+                <div className="info-item" style={{margin:0}}><div className="info-item-label">État</div><div className="info-item-val"><span className={bien.meuble?"meuble-tag":""} style={bien.meuble?{}:{fontWeight:700}}>{bien.meuble?"Meublé":"Vide"}</span></div></div>
+            </div>
+            <div className="bc">
+              <div className="bc-label"><Ic n="history" s={12}/>Description</div>
+              <div style={{fontSize:12,color:"var(--text2)",lineHeight:1.5,marginTop:4,...(descOuverte?{}:{display:"-webkit-box",WebkitLineClamp:4,WebkitBoxOrient:"vertical",overflow:"hidden"})}}>{bien.description||<span style={{color:"var(--text3)",fontStyle:"italic"}}>Aucune description</span>}</div>
+              {(bien.description||"").length>280&&<button type="button" onClick={()=>setDescOuverte(o=>!o)} style={{background:"none",border:"none",padding:0,marginTop:3,color:"var(--accent)",fontWeight:700,fontSize:11.5,cursor:"pointer"}}>{descOuverte?"Réduire ▴":"Lire tout ▾"}</button>}
             </div>
             <div className="bc">
               <div className="bc-label"><Ic n="check" s={12}/>Honoraires &amp; dépôt</div>
