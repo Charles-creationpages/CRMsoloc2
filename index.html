@@ -1084,7 +1084,7 @@ function PeopleEditor({title, addLabel, list, onChange, withLien, lienOptions}){
   );
 }
 
-function LeadDetailModal({lead, gateTarget, onClose, onSave, onDelete, dupePartners, onMerge, isAdmin, onAddNewsletter, onPapernest}){
+function LeadDetailModal({lead, gateTarget, onClose, onSave, onDelete, dupePartners, onMerge, isAdmin, onAddNewsletter, onPapernest, onRenvoi}){
   const [form,setForm]=useState(()=>{
     const c={...blankCriteria,...(lead.criteria||{})};
     c.typologie=asArray(c.typologie);
@@ -1174,6 +1174,7 @@ function LeadDetailModal({lead, gateTarget, onClose, onSave, onDelete, dupePartn
         {lead.column==="valide"&&(lead.papernestEnvoye
           ? <div style={{fontSize:12,color:"var(--green)",fontWeight:700,marginBottom:10}}>✓ Mail de validation envoyé{lead.papernestRdv&&lead.papernestRdv.label?(" · RDV Papernest "+lead.papernestRdv.label):""}</div>
           : <button className="btn btn-p" style={{width:"100%",marginBottom:10,justifyContent:"center"}} onClick={()=>onPapernest(lead)}><Ic n="mail" s={13}/>Envoyer le mail de validation</button>)}
+        {lead.envoiEnvoye&&onRenvoi&&<button className="btn btn-g" style={{width:"100%",marginBottom:10,justifyContent:"center"}} onClick={()=>onRenvoi(lead)} title="Formulaire + lettre de mission + documents — par ex. après correction de l'email"><Ic n="mail" s={13}/>Renvoyer le mail de dossier (3 liens)</button>}
         <button className="btn btn-g" style={{width:"100%",marginBottom:10,justifyContent:"center"}} onClick={()=>onAddNewsletter(lead)}><Ic n="mail" s={13}/>Ajouter à la newsletter</button>
         <div className="fr">
           <div className="fg"><label className="fl">Prénom <span style={{fontWeight:400,color:"var(--text3)"}}>(utilisé dans les mails)</span></label><input className="fi" value={form.firstName} onChange={e=>setForm(p=>({...p,firstName:e.target.value}))}/></div>
@@ -2267,7 +2268,7 @@ function PartenairesPage({user, addToast}){
 }
 
 // ─── POPUP ENVOYÉ : mail des 3 liens (formulaire + lettre + documents) ───
-function EnvoiModal({lead, user, onClose, addToast, onSent}){
+function EnvoiModal({lead, user, onClose, addToast, onSent, renvoi}){
   const c0 = lead.criteria||{};
   const [email,setEmail]=useState(lead.email||"");
   const PROFILS = [
@@ -2316,6 +2317,12 @@ function EnvoiModal({lead, user, onClose, addToast, onSent}){
     const critMaj = {...c0, statutClient:statut, periodeEssaiValidee:essai, cddGarant:garant, nbColoc:nbColoc};
     // Déplacement en Envoyé + MàJ fiche : seulement une fois le mail confirmé par le script
     const markSent=()=>{
+      if(renvoi){
+        // Renvoi (ex. email corrigé) : la carte reste dans sa colonne ; la lettre n'est recréée que si elle n'est pas déjà signée
+        fsUpdateDoc(fsDocRef(db,"leads",lead.id),{ lastActivity:nowISO(), email:cleanEmail, criteria:critMaj, envoiAt:nowISO(), history:[...(lead.history||[]),mkEvent("✉️","Mail de dossier renvoyé à "+cleanEmail)] }).catch(()=>{});
+        fsGetDoc(fsDocRef(db,"lettres",lead.id)).then(d=>{ if(!(d.exists()&&d.data().status==="signe")) fsSetDoc(fsDocRef(db,"lettres",lead.id),{ status:"a_signer", titre:titre, montant:montant, ...(montantProfil&&montant<montantProfil?{montantBase:montantProfil}:{}), profil:profil, nom:lead.name||"", email:cleanEmail, createdAt:nowISO() }).catch(()=>{}); }).catch(()=>{});
+        return;
+      }
       fsUpdateDoc(fsDocRef(db,"leads",lead.id),{ column:"envoye", envoyeAt:nowISO(), columnAt:nowISO(), lastActivity:nowISO(), email:cleanEmail, criteria:critMaj, envoiEnvoye:true, envoiAt:nowISO(), history:[...(lead.history||[]),mkEvent("✉️","Dossier envoyé")] }).then(()=>{ if(onSent) onSent({...lead,email:cleanEmail,criteria:critMaj}); }).catch(()=>{});
       // Config de la lettre (montant fixé côté base = non modifiable par le client)
       fsSetDoc(fsDocRef(db,"lettres",lead.id),{ status:"a_signer", titre:titre, montant:montant, ...(montantProfil&&montant<montantProfil?{montantBase:montantProfil}:{}), profil:profil, nom:lead.name||"", email:cleanEmail, createdAt:nowISO() }).catch(()=>{});
@@ -2340,8 +2347,8 @@ function EnvoiModal({lead, user, onClose, addToast, onSent}){
   return(
     <div className="overlay" onClick={onClose}>
       <div className="modal" onClick={e=>e.stopPropagation()}>
-        <div className="modal-title">Envoyer le mail de démarrage ✉️</div>
-        <div className="modal-sub">{lead.name} passe en Envoyé. Vérifie l'email et le statut, puis envoie les 3 liens (formulaire, lettre, documents).</div>
+        <div className="modal-title">{renvoi?"Renvoyer le mail de dossier ✉️":"Envoyer le mail de démarrage ✉️"}</div>
+        <div className="modal-sub">{renvoi?<>{lead.name} reste dans sa colonne. Vérifie l'email (corrigé) et le statut, puis renvoie les 3 liens (formulaire, lettre, documents).</>:<>{lead.name} passe en Envoyé. Vérifie l'email et le statut, puis envoie les 3 liens (formulaire, lettre, documents).</>}</div>
 
         <div className="fg">
           <label className="fl">Email du client *</label>
@@ -4317,13 +4324,13 @@ function App(){
       {modal?.type==="add"&&<AddLeadModal onSave={addLead} onClose={()=>setModal(null)}/>}
       {(modal?.type==="detail"||modal?.type==="gate")&&
         <LeadDetailModal lead={modal.lead} gateTarget={modal.type==="gate"} onClose={()=>setModal(null)} onSave={saveDetail} onDelete={deleteLead}
-          dupePartners={partnersOf(modal.lead)} onMerge={(p)=>setModal({type:"merge",a:modal.lead,b:p})} isAdmin={isAdmin} onAddNewsletter={addToNewsletter} onPapernest={(l)=>setModal({type:"papernest",lead:l})}/>}
+          dupePartners={partnersOf(modal.lead)} onMerge={(p)=>setModal({type:"merge",a:modal.lead,b:p})} isAdmin={isAdmin} onAddNewsletter={addToNewsletter} onPapernest={(l)=>setModal({type:"papernest",lead:l})} onRenvoi={(l)=>setModal({type:"envoi",lead:l,renvoi:true})}/>}
       {modal?.type==="merge"&&
         <MergeModal leadA={modal.a} leadB={modal.b} onClose={()=>setModal(null)} onConfirm={mergeLeads}/>}
       {modal?.type==="papernest"&&
         <PapernestModal lead={modal.lead} user={user} onClose={()=>setModal(null)} addToast={addToast}/>}
       {modal?.type==="envoi"&&
-        <EnvoiModal lead={modal.lead} user={user} onClose={()=>setModal(null)} addToast={addToast} onSent={copyLeadToNewsletter}/>}
+        <EnvoiModal lead={modal.lead} renvoi={!!modal.renvoi} user={user} onClose={()=>setModal(null)} addToast={addToast} onSent={copyLeadToNewsletter}/>}
       {modal?.type==="nlkeep"&&
         <NewsletterKeepModal lead={modal.lead} nlId={modal.nlId} onClose={()=>setModal(null)} addToast={addToast}/>}
 
