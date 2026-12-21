@@ -3214,6 +3214,17 @@ function FinancePage({user, leads, addToast, isMobile}){
     }).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{seedPapernest15:true}))
       .catch(()=>{papernest15Ref.current=false;});
   },[loading,params]);
+  // Ajout ponctuel (une seule fois) : commission Papernest de novembre — 15 € HT en entrée, espace Purple / relevé
+  const papernestNovRef=useRef(false);
+  useEffect(()=>{
+    if(loading || !params || params.seedPapernestNov || papernestNovRef.current) return;
+    papernestNovRef.current=true;
+    fsSetDoc(fsDocRef(db,"finance","purple_papernest_nov"),{
+      type:"in", label:"Commission Papernest — novembre", amount:15, ttc:null, pending:false, source:"manuel", leadId:null,
+      entite:"purple", createdAt:"2026-11-30T12:00:00.000Z", monthKey:"2026-11"
+    }).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{seedPapernestNov:true}))
+      .catch(()=>{papernestNovRef.current=false;});
+  },[loading,params]);
   const P = params || {debutSoloc:"2026-10-06", creancePurple:{montant:10818.34,recu:false}, tva:{regime:"franchise"}, chargesFixes:[]};
   const saveParams=(upd)=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),upd).then(()=>addToast("✓ Enregistré")).catch(()=>addToast("Erreur","error"));
   const mouvements = financeRaw.filter(f=>f.type==="in"||f.type==="out");
