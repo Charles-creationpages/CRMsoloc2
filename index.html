@@ -3317,6 +3317,25 @@ function FinancePage({user, leads, addToast, isMobile}){
     }));
     Promise.all(ops).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{seedAyaQonto:true})).catch(()=>{ayaQontoRef.current=false;});
   },[loading,params,financeRaw]);
+  // Coût d'Aya rattaché au mois travaillé (salaire de septembre payé en octobre, etc.) ; charges prélevées à terme échu ;
+  // remboursements Google 0,42 € (10/11/2026)
+  const moisTravRef=useRef(false);
+  useEffect(()=>{
+    if(loading || !params || !params.seedAyaQonto || !params.seedComptableSepare || params.seedMoisTravaille || moisTravRef.current) return;
+    moisTravRef.current=true;
+    const veille=(mk)=>{ const [y,m]=mk.split("-").map(Number); const d=new Date(Date.UTC(y,m-1,1)); d.setUTCMonth(d.getUTCMonth()-1); return d.toISOString().slice(0,7); };
+    const ids=financeRaw.filter(f=>/^aya_qonto_/.test(f.id)||f.id==="depense_helium_2026-11"||f.id==="depense_helium_2026-12");
+    const ops=ids.map(f=>{
+      const paye=String(f.createdAt||"").slice(0,10); const mk=veille(paye.slice(0,7));
+      return fsUpdateDoc(fsDocRef(db,"finance",f.id),{createdAt:mk+"-28T12:00:00.000Z", monthKey:mk, note:"Payé le "+paye.split("-").reverse().join("/")+" (relevé Qonto)"});
+    });
+    ops.push(fsSetDoc(fsDocRef(db,"finance","remb_google_2026-11"),{
+      type:"in", label:"Remboursements Google Ireland (0,18 € + 0,24 €)", amount:0.42, ttc:0.42, pending:false, source:"manuel", leadId:null,
+      entite:"soloc", categorie:"remboursement", createdAt:"2026-11-10T12:00:00.000Z", monthKey:"2026-11"
+    }));
+    const ch=asArray(params.chargesFixes).map(c=>c.id==="comptable"||c.id==="paie_aya"?{...c,decalage:1,jour:3}:c.id==="qonto"?{...c,decalage:1,jour:2}:c);
+    Promise.all(ops).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{chargesFixes:ch, seedMoisTravaille:true})).catch(()=>{moisTravRef.current=false;});
+  },[loading,params,financeRaw]);
   const P = params || {debutSoloc:"2026-10-06", creancePurple:{montant:10818.34,recu:false}, tva:{regime:"franchise"}, chargesFixes:[]};
   const saveParams=(upd)=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),upd).then(()=>addToast("✓ Enregistré")).catch(()=>addToast("Erreur","error"));
   const mouvements = financeRaw.filter(f=>f.type==="in"||f.type==="out");
@@ -3330,13 +3349,17 @@ function FinancePage({user, leads, addToast, isMobile}){
   const addMonth=(mk,n)=>{ const d=new Date(mk+"-01T12:00:00"); d.setMonth(d.getMonth()+n); return d.toISOString().slice(0,7); };
   const chargesVirtuelles=[];
   asArray(P.chargesFixes).forEach(c=>{
+    // decalage : la charge du mois M est prélevée en M+decalage, le « jour » indiqué (facturation à terme échu)
+    const dec=parseInt(c.decalage)||0, jour=String(Math.min(28,Math.max(1,parseInt(c.jour)||1))).padStart(2,"0");
     let mk=c.debut||P.debutSoloc.slice(0,7);
-    const last=c.fin && c.fin<curMK ? c.fin : curMK;
-    for(let i=0; mk<=last && i<120; i++, mk=addMonth(mk,1)){
-      const iso=mk+"-01T08:00:00.000Z";
+    for(let i=0; i<120; i++, mk=addMonth(mk,1)){
+      if(c.fin && mk>c.fin) break;
+      const pmk=addMonth(mk,dec);
+      if(pmk>curMK) break;
+      const iso=pmk+"-"+jour+"T08:00:00.000Z";
       const ttc=parseFloat(c.ttc)||0;
-      chargesVirtuelles.push({id:"fx_"+c.id+"_"+mk, type:"out", label:c.label+" — charge fixe", ttc:ttc,
-        amount:enFranchise(iso)?ttc:round2(ttc/(1+(parseFloat(c.taux)||0)/100)), createdAt:iso, monthKey:mk, source:"fixe", virtual:true, categorie:c.categorie||null});
+      chargesVirtuelles.push({id:"fx_"+c.id+"_"+mk, type:"out", label:c.label+(dec?" ("+monthLabel(mk).toLowerCase()+")":"")+" — charge fixe", ttc:ttc,
+        amount:enFranchise(iso)?ttc:round2(ttc/(1+(parseFloat(c.taux)||0)/100)), createdAt:iso, monthKey:pmk, source:"fixe", virtual:true, categorie:c.categorie||null});
     }
   });
   // Dossier validé pas encore marqué payé (case « Marquer payé » dans Validé) : visible mais pas compté côté Soloc'
@@ -3371,7 +3394,7 @@ function FinancePage({user, leads, addToast, isMobile}){
   const SEUIL_TVA=Math.round(SEUIL_TVA_BASE*joursActivite/joursAn), SEUIL_TVA_MAJ=Math.round(SEUIL_TVA_MAJ_BASE*joursActivite/joursAn);
   // Le paiement de Purple compte dans le seuil de franchise (l'année où il est reçu)
   const purpleDansSeuil = creance.recu && String(creance.recuLe||"").slice(0,4)===annee ? (parseFloat(creance.montant)||0) : 0;
-  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&f.categorie!=="capital"&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
+  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&f.categorie!=="capital"&&f.categorie!=="remboursement"&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
   const pctTva=Math.min(100,caAnnee/SEUIL_TVA_MAJ*100);
   const chargesActives=asArray(P.chargesFixes).filter(c=>!c.fin||c.fin>=curMK);
   const totalFixes=chargesActives.reduce((x,c)=>x+(parseFloat(c.ttc)||0),0);
@@ -3424,7 +3447,7 @@ function FinancePage({user, leads, addToast, isMobile}){
   const openEdit=(f)=>{ setEditId(f.id); setFormType(f.type); setFLabel(f.label||""); setFAmount(String(f.amount||0)); setFTtc(false); setFDate(f.createdAt?String(f.createdAt).slice(0,10):""); setFNote(f.note||""); setFCat(f.categorie||null); };
   // Salaire d'Aya du mois affiché : formulaire pré-rempli, il ne reste que le « Coût global » du bulletin à saisir
   // Coût d'Aya du mois = 4 montants variables, saisis en une fois (salaire net, URSSAF, Malakoff, Helium)
-  const openCoutAya=()=>setAyaForm({date:activeMonth===currentMK?todayKey():activeMonth+"-28", net:"", urssaf:"", malakoff:"", helium:""});
+  const openCoutAya=()=>setAyaForm({date:activeMonth+"-28", net:"", urssaf:"", malakoff:"", helium:""});
   const saveCoutAya=()=>{
     const num=(v)=>parseFloat(String(v||"").replace(",","."))||0;
     const parts=[["Salaire net Aya",num(ayaForm.net)],["URSSAF — Aya",num(ayaForm.urssaf)],["Malakoff — Aya",num(ayaForm.malakoff)],["Prévoyance Aya (Helium)",num(ayaForm.helium)]].filter(p=>p[1]>0);

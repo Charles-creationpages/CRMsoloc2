@@ -130,7 +130,7 @@ function rappelCoutAya() {
   var html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#2C3E50;max-width:560px;line-height:1.55">'
     + '<p>Bonjour Charles,</p><p>C\'est le 10 : pense à saisir dans le CRM <b>le coût d\'Aya</b> (montants variables, payés depuis le compte Qonto Soloc\'), pour <b>' + moisPrec + '</b>.</p>'
     + '<table style="border-collapse:collapse;width:100%;margin:10px 0">' + lignes.map(function(l){ return '<tr><td style="padding:7px 9px;border:1px solid #E5D9C6;font-weight:bold">' + l[0] + '</td><td style="padding:7px 9px;border:1px solid #E5D9C6;color:#5A6B7B">dans Qonto : ' + l[1] + '</td><td style="padding:7px 9px;border:1px solid #E5D9C6;width:90px">… €</td></tr>'; }).join("") + '</table>'
-    + '<p><b>Où les saisir :</b> CRM → <b>Finance</b> → espace <b>Soloc\'</b> → bouton <b>« Coût d\'Aya — salaire net, URSSAF, Malakoff, Helium »</b> → remplis les 4 montants → Enregistrer.</p>'
+    + '<p><b>Où les saisir :</b> CRM → <b>Finance</b> → espace <b>Soloc\'</b> → mois de <b>' + moisPrec + '</b> (le mois travaillé) → bouton <b>« Coût d\'Aya — salaire net, URSSAF, Malakoff, Helium »</b> → remplis les 4 montants → Enregistrer.</p>'
     + '<p style="margin:18px 0"><a href="' + crm + '" style="background:#C1614F;color:#fff;text-decoration:none;font-weight:bold;padding:11px 20px;border-radius:8px">Ouvrir le CRM</a></p>'
     + '<p style="font-size:12px;color:#9AA7B2">Rappel automatique envoyé chaque 10 du mois par le script « mailing hebdo partenaires ».</p></div>';
   MailApp.sendEmail({ to: RAPPEL_AYA_EMAIL, subject: "SOLOC' — À saisir : coût d'Aya (" + moisPrec + ")", htmlBody: html, name: "CRM SOLOC'" });
