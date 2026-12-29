@@ -3294,6 +3294,29 @@ function FinancePage({user, leads, addToast, isMobile}){
       versementsPurple:[{date:"2026-11-26", montant:4000, libelle:"Virement de 6 450 € le 26/11/2026, dont 2 450 € remboursés (avoir A-2026-002) — net versé"}]
     })).catch(()=>{rectifRef.current=false;});
   },[loading,params]);
+  // Coût d'Aya au mois du paiement (relevé Qonto), saisie manuelle — remplace le « coût global » de septembre (payé le 14/10)
+  // + dépôt de capital social 100 € le 02/10/2026 (hors chiffre d'affaires)
+  const ayaQontoRef=useRef(false);
+  useEffect(()=>{
+    if(loading || !params || params.seedAyaQonto || ayaQontoRef.current) return;
+    ayaQontoRef.current=true;
+    const aSupprimer=financeRaw.filter(f=>f.type==="out" && (f.monthKey||String(f.createdAt||"").slice(0,7))==="2026-09" && /salaire/i.test(f.label||"") && /aya/i.test(f.label||"") && Math.abs((f.amount||0)-849.74)<0.01);
+    const L=[
+      ["2026-10-14","Salaire net Aya",808.41],["2026-10-26","Malakoff — Aya",6.27],
+      ["2026-11-03","Salaire net Aya",1093.54],["2026-11-17","URSSAF — Aya",47],["2026-11-25","Malakoff — Aya",8.23],
+      ["2026-12-03","Salaire net Aya",1010.56],["2026-12-16","URSSAF — Aya",28],["2026-12-21","URSSAF — Aya",35],["2026-12-28","Malakoff — Aya",4.01]
+    ];
+    const ops=aSupprimer.map(f=>fsDeleteDoc(fsDocRef(db,"finance",f.id)));
+    L.forEach(([d,label,v],i)=>ops.push(fsSetDoc(fsDocRef(db,"finance","aya_qonto_"+d+"_"+i),{
+      type:"out", label, amount:v, ttc:v, pending:false, source:"manuel", leadId:null, entite:"soloc", categorie:"salaires",
+      createdAt:d+"T12:00:00.000Z", monthKey:d.slice(0,7)
+    })));
+    ops.push(fsSetDoc(fsDocRef(db,"finance","capital_social"),{
+      type:"in", label:"Dépôt de capital social", amount:100, ttc:100, pending:false, source:"manuel", leadId:null, entite:"soloc", categorie:"capital",
+      note:"Apport en capital — hors chiffre d'affaires", createdAt:"2026-10-02T12:00:00.000Z", monthKey:"2026-10"
+    }));
+    Promise.all(ops).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{seedAyaQonto:true})).catch(()=>{ayaQontoRef.current=false;});
+  },[loading,params,financeRaw]);
   const P = params || {debutSoloc:"2026-10-06", creancePurple:{montant:10818.34,recu:false}, tva:{regime:"franchise"}, chargesFixes:[]};
   const saveParams=(upd)=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),upd).then(()=>addToast("✓ Enregistré")).catch(()=>addToast("Erreur","error"));
   const mouvements = financeRaw.filter(f=>f.type==="in"||f.type==="out");
@@ -3348,7 +3371,7 @@ function FinancePage({user, leads, addToast, isMobile}){
   const SEUIL_TVA=Math.round(SEUIL_TVA_BASE*joursActivite/joursAn), SEUIL_TVA_MAJ=Math.round(SEUIL_TVA_MAJ_BASE*joursActivite/joursAn);
   // Le paiement de Purple compte dans le seuil de franchise (l'année où il est reçu)
   const purpleDansSeuil = creance.recu && String(creance.recuLe||"").slice(0,4)===annee ? (parseFloat(creance.montant)||0) : 0;
-  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
+  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&f.categorie!=="capital"&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
   const pctTva=Math.min(100,caAnnee/SEUIL_TVA_MAJ*100);
   const chargesActives=asArray(P.chargesFixes).filter(c=>!c.fin||c.fin>=curMK);
   const totalFixes=chargesActives.reduce((x,c)=>x+(parseFloat(c.ttc)||0),0);
@@ -3450,7 +3473,7 @@ function FinancePage({user, leads, addToast, isMobile}){
   // Contrat d'Aya en cours : charge « Expert-comptable + paie Aya » (depuis octobre) ou ancienne « paie Aya » (septembre)
   const chargeAya=asArray(P.chargesFixes).find(c=>c.id==="comptable_paie")||asArray(P.chargesFixes).find(c=>c.id==="paie_aya");
   const contratAya=!!chargeAya && activeMonth>="2026-09" && (!chargeAya.fin||activeMonth<=chargeAya.fin);
-  const manqueSalaireAya=espace==="soloc" && !globalView && contratAya && activeMonth<=currentMK && !ayaMois.some(f=>!f.virtual&&/salaire/i.test(f.label||""));
+  const manqueSalaireAya=espace==="soloc" && !globalView && contratAya && activeMonth>="2026-10" && activeMonth<=currentMK && !ayaMois.some(f=>!f.virtual&&/salaire/i.test(f.label||""));
   const htPreview = (fTtc&&fAmount) ? ("= "+eurFmt((parseFloat(fAmount)||0)/1.2)+" HT") : "";
 
   return(
@@ -3669,6 +3692,7 @@ function FinancePage({user, leads, addToast, isMobile}){
                             ?<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#EFF6FF",color:"#1d4ed8"}}>AUTO · validé</span>
                             :<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"var(--surface2)",color:"var(--text2)"}}>MANUEL</span>}
                           {f.categorie==="creation"&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#E0F2FE",color:"#075985"}}>CRÉATION</span>}
+                          {f.categorie==="capital"&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#FEF9C3",color:"#854d0e"}}>CAPITAL</span>}
                           {f.categorie==="apport"&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#DCFCE7",color:"#166534"}}>APPORT PURPLE</span>}
                           {f.categorie==="salaires"&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#F3E8FF",color:"#6b21a8"}}>SALAIRES</span>}
                           {f.pending&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"var(--orange-bg)",color:"#92400e"}}>à compléter</span>}
