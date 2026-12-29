@@ -3251,6 +3251,16 @@ function FinancePage({user, leads, addToast, isMobile}){
     }))).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{chargesFixes:ch, seedRapprochementQonto:true}))
       .catch(()=>{majChargesRef.current=false;});
   },[loading,params,financeRaw]);
+  // Séparation : Expert-comptable 96 €/mois (dès octobre) + Bulletin de salaire Aya 16,80 €/mois (un seul par mois, dès septembre)
+  const sepChargesRef=useRef(false);
+  useEffect(()=>{
+    if(loading || !params || !params.seedRapprochementQonto || params.seedComptableSepare || sepChargesRef.current) return;
+    sepChargesRef.current=true;
+    let ch=asArray(params.chargesFixes).filter(c=>c.id!=="comptable_paie"&&c.id!=="comptable"&&c.id!=="paie_aya");
+    ch.push({id:"comptable",label:"Expert-comptable",ttc:96,taux:0,debut:"2026-10",fin:null});
+    ch.push({id:"paie_aya",label:"Bulletin de salaire Aya",ttc:16.8,taux:0,debut:"2026-09",fin:null,categorie:"salaires"});
+    fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{chargesFixes:ch, seedComptableSepare:true}).catch(()=>{sepChargesRef.current=false;});
+  },[loading,params]);
   const P = params || {debutSoloc:"2026-10-06", creancePurple:{montant:10818.34,recu:false}, tva:{regime:"franchise"}, chargesFixes:[]};
   const saveParams=(upd)=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),upd).then(()=>addToast("✓ Enregistré")).catch(()=>addToast("Erreur","error"));
   const mouvements = financeRaw.filter(f=>f.type==="in"||f.type==="out");
@@ -3590,7 +3600,7 @@ function FinancePage({user, leads, addToast, isMobile}){
               <div style={{...cardStyle,marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap"}}>
                 <div>
                   <div style={{fontSize:10,fontWeight:700,color:"var(--text3)",textTransform:"uppercase",letterSpacing:".06em"}}>Coût Aya du mois</div>
-                  <div style={{fontSize:11,color:"var(--text2)",marginTop:2}}>Coût global {ayaSalaire?eurFmt(ayaSalaire):"à saisir"}{ayaPaie?" + honoraires paie "+eurFmt(ayaPaie):" · paie incluse dans « Expert-comptable + paie Aya »"}</div>
+                  <div style={{fontSize:11,color:"var(--text2)",marginTop:2}}>Coût global {ayaSalaire?eurFmt(ayaSalaire):"à saisir"}{ayaPaie?" + bulletin de salaire "+eurFmt(ayaPaie):""}</div>
                 </div>
                 <div className="brand-font" style={{fontSize:20,fontWeight:800,color:"var(--red)"}}>{eurFmt(ayaSalaire+ayaPaie)}</div>
               </div>
