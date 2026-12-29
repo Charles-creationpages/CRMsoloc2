@@ -2974,7 +2974,7 @@ function StatsPage({leads}){
 // ─── RELEVÉ PURPLE → SOLOC' (PDF, réservé à Charles) ─────────────────────
 // Tous les mouvements de l'onglet Finance, en HT : entrées encaissées par Purple pour Soloc',
 // sorties réglées par Purple pour le compte de Soloc', et solde dû par Purple à Soloc'.
-function generateRelevePurple(finance, leads){
+function generateRelevePurple(finance, leads, versements){
   try {
     var A="#C1614F", D="#2C3E50", CR="#FBF7F0", BD="#E5D9C6", G="#9AA7B2", T2="#5A6B7B", VERT="#15803d", ROUGE="#b91c1c";
     var esc=function(t){ return String(t==null?"":t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); };
@@ -2999,9 +2999,18 @@ function generateRelevePurple(finance, leads){
       +'<div style="font-size:11px;color:'+T2+';margin-top:2px;">Période : '+esc(monthLabel(first))+(last&&last!==first?' → '+esc(monthLabel(last)):'')+' · Montants hors taxes (HT)</div></div>'
       +'<div style="text-align:right;font-size:10.5px;color:'+T2+';line-height:1.6;">Établi le '+esc(today)+'<br/>À l\'attention de <b style="color:'+D+'">Rodolphe</b><br/>Directeur — Purple</div></div>';
     h+='<div class="box" style="margin-top:16px;">Depuis le lancement de Soloc\', les règlements des clients Soloc\' ont été <b>encaissés par Purple</b>. Ce relevé reprend <b>tous les mouvements</b> enregistrés dans le CRM Soloc\' (onglet Finance) afin de rapatrier ces sommes : chaque <b>entrée</b> (honoraires encaissés pour Soloc\') et chaque <b>sortie</b> (dépense réglée pour le compte de Soloc\'), mois par mois. Le <b>solde dû par Purple à Soloc\'</b> = total des entrées − total des sorties.</div>';
+    var vers=(versements||[]).slice().sort(function(a,b){return String(a.date||"").localeCompare(String(b.date||""));});
+    var tVers=vers.reduce(function(s,v){return s+(parseFloat(v.montant)||0);},0);
     h+='<div class="kpis"><div class="kpi"><div class="kl">Entrées encaissées (HT)</div><div class="kv" style="color:'+VERT+'">'+eur(tIn)+'</div><div class="note" style="margin-top:2px">'+ins.length+' encaissement'+(ins.length>1?'s':'')+'</div></div>'
       +'<div class="kpi"><div class="kl">Sorties réglées (HT)</div><div class="kv" style="color:'+ROUGE+'">'+eur(tOut)+'</div><div class="note" style="margin-top:2px">'+outs.length+' dépense'+(outs.length>1?'s':'')+'</div></div>'
       +'<div class="kpi due"><div class="kl">Solde dû par Purple à Soloc\' (HT)</div><div class="kv">'+eur(solde)+'</div><div class="note" style="margin-top:2px;color:rgba(255,255,255,.7)">entrées − sorties</div></div></div>';
+    if(vers.length){
+      h+='<h2>Versements déjà effectués par Purple</h2><table><thead><tr><th style="width:70px">Date</th><th>Détail</th><th class="r">Montant</th></tr></thead><tbody>';
+      vers.forEach(function(v){ h+='<tr><td>'+dte(v.date)+'</td><td>'+esc(v.libelle||"Versement")+'</td><td class="r" style="color:'+VERT+'">'+eur(parseFloat(v.montant)||0)+'</td></tr>'; });
+      h+='<tr class="tot"><td colspan="2">Solde dû (entrées − sorties)</td><td class="r">'+eur(solde)+'</td></tr>'
+        +'<tr class="tot"><td colspan="2">− Déjà versé par Purple</td><td class="r">'+eur(tVers)+'</td></tr>'
+        +'<tr class="tot" style="background:'+A+';color:#fff"><td colspan="2"><b>RESTE À VERSER PAR PURPLE À SOLOC\'</b></td><td class="r"><b>'+eur(solde-tVers)+'</b></td></tr></tbody></table>';
+    }
     // Récap mensuel
     h+='<h2>1. Récapitulatif par mois</h2><table><thead><tr><th>Mois</th><th class="r">Entrées HT</th><th class="r">Sorties HT</th><th class="r">Solde du mois</th><th class="r">Cumul dû</th></tr></thead><tbody>';
     var cumul=0;
@@ -3271,6 +3280,20 @@ function FinancePage({user, leads, addToast, isMobile}){
       entite:"soloc", categorie:"apport", createdAt:"2026-11-26T12:00:00.000Z", monthKey:"2026-11"
     }).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{seedApportPurple1:true})).catch(()=>{apportRef.current=false;});
   },[loading,params]);
+  // Facture Purple rectifiée : F-2026-006 (6 450 €) annulée par l'avoir A-2026-002, refaite à 4 000 € ; 2 450 € remboursés
+  const rectifRef=useRef(false);
+  useEffect(()=>{
+    if(loading || !params || !params.seedApportPurple1 || params.seedPurpleRectif || rectifRef.current) return;
+    rectifRef.current=true;
+    const note="6 450 € reçus le 26/11/2026 ; facture F-2026-006 annulée par l'avoir A-2026-002 (erreur de montant) ; facture refaite à 4 000 € ; 2 450 € de trop-perçu remboursés à Purple.";
+    fsSetDoc(fsDocRef(db,"finance","apport_purple_1"),{
+      type:"in", label:"Facture Purple rectifiée — 1re partie", amount:4000, ttc:4000, pending:false, source:"manuel", leadId:null,
+      entite:"soloc", categorie:"apport", note, createdAt:"2026-11-26T12:00:00.000Z", monthKey:"2026-11"
+    }).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{
+      seedPurpleRectif:true,
+      versementsPurple:[{date:"2026-11-26", montant:4000, libelle:"Virement de 6 450 € le 26/11/2026, dont 2 450 € remboursés (avoir A-2026-002) — net versé"}]
+    })).catch(()=>{rectifRef.current=false;});
+  },[loading,params]);
   const P = params || {debutSoloc:"2026-10-06", creancePurple:{montant:10818.34,recu:false}, tva:{regime:"franchise"}, chargesFixes:[]};
   const saveParams=(upd)=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),upd).then(()=>addToast("✓ Enregistré")).catch(()=>addToast("Erreur","error"));
   const mouvements = financeRaw.filter(f=>f.type==="in"||f.type==="out");
@@ -3297,6 +3320,11 @@ function FinancePage({user, leads, addToast, isMobile}){
   const attentePaiement=(f)=>{ if(f.type!=="in"||!f.leadId) return false; const l=leads.find(x=>x.id===f.leadId); return !!l && !l.paid && !l.archived; };
   const solocMouv = mouvements.filter(f=>entiteOf(f)==="soloc" && !attentePaiement(f));
   const solocAttente = mouvements.filter(f=>entiteOf(f)==="soloc" && attentePaiement(f));
+  const versPurple=asArray(P.versementsPurple);
+  const totalVersPurple=versPurple.reduce((x,v)=>x+(parseFloat(v.montant)||0),0);
+  const purpleMv=mouvements.filter(f=>entiteOf(f)==="purple");
+  const soldePurple=purpleMv.filter(f=>f.type==="in"&&!f.pending).reduce((x,f)=>x+(f.amount||0),0)-purpleMv.filter(f=>f.type==="out").reduce((x,f)=>x+(f.amount||0),0);
+  const restePurple=soldePurple-totalVersPurple;
   const finance = espace==="purple"
     ? mouvements.filter(f=>entiteOf(f)==="purple")
     : solocMouv.map(f=>({...f, amount:valeurSoloc(f)}))
@@ -3437,7 +3465,7 @@ function FinancePage({user, leads, addToast, isMobile}){
             <button type="button" className={"seg-btn"+(espace==="soloc"?" active":"")} style={{whiteSpace:"nowrap"}} onClick={()=>{setEspace("soloc");setCurMonth(null);}}>Soloc'</button>
             <button type="button" className={"seg-btn"+(espace==="purple"?" active":"")} style={{whiteSpace:"nowrap"}} onClick={()=>{setEspace("purple");setCurMonth(null);}}>Période Purple</button>
           </div>
-          {espace==="purple"&&<button className="btn btn-g" disabled={loading} onClick={()=>generateRelevePurple(finance,leads)} title="Relevé détaillé HT de tout ce que Purple a encaissé pour Soloc'"><Ic n="fileText" s={13}/>Relevé Purple (PDF)</button>}
+          {espace==="purple"&&<button className="btn btn-g" disabled={loading} onClick={()=>generateRelevePurple(finance,leads,asArray(P.versementsPurple))} title="Relevé détaillé HT de tout ce que Purple a encaissé pour Soloc'"><Ic n="fileText" s={13}/>Relevé Purple (PDF)</button>}
           <button className="mobile-logout" onClick={()=>fsSignOut(auth)} title="Se déconnecter"><Ic n="logout" s={18}/></button>
         </div>
       </div>
@@ -3455,10 +3483,15 @@ function FinancePage({user, leads, addToast, isMobile}){
                   <div style={{fontSize:10.5,color:"rgba(255,255,255,.6)",marginTop:2}}>créance Purple reçue + encaissements − dépenses − charges fixes</div>
                   <div style={{marginTop:12,background:"rgba(255,255,255,.08)",borderRadius:10,padding:"10px 12px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:10}}>
                     <div>
+                      {versPurple.length ? <>
+                        <div style={{fontSize:11,fontWeight:700}}>Purple : {eurFmt(totalVersPurple)} déjà versés · reste {eurFmt(restePurple)} HT</div>
+                        <div style={{fontSize:10.5,color:"#fcd34d",marginTop:2}}>Dû au relevé {eurFmt(soldePurple)} HT − versements ({versPurple.map(v=>fmtDate(v.date)).join(", ")})</div>
+                      </> : <>
                       <div style={{fontSize:11,fontWeight:700}}>Paiement de Purple : {eurFmt(creance.montant||0)} TTC</div>
                       <div style={{fontSize:10.5,color:creance.recu?"#86efac":"#fcd34d",marginTop:2}}>{creance.recu?"✓ Reçu le "+fmtDate(creance.recuLe):"⏳ En attente de paiement — pas encore compté (trésorerie et franchise TVA)"}</div>
+                      </>}
                     </div>
-                    {!creance.recu&&<button className="btn btn-p btn-sm" onClick={recevoirPurple}>Marquer reçu</button>}
+                    {!creance.recu&&!versPurple.length&&<button className="btn btn-p btn-sm" onClick={recevoirPurple}>Marquer reçu</button>}
                   </div>
                 </div>
                 {/* Franchise de TVA */}
