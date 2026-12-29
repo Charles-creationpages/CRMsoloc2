@@ -3320,7 +3320,7 @@ function FinancePage({user, leads, addToast, isMobile}){
   const SEUIL_TVA=Math.round(SEUIL_TVA_BASE*joursActivite/joursAn), SEUIL_TVA_MAJ=Math.round(SEUIL_TVA_MAJ_BASE*joursActivite/joursAn);
   // Le paiement de Purple compte dans le seuil de franchise (l'année où il est reçu)
   const purpleDansSeuil = creance.recu && String(creance.recuLe||"").slice(0,4)===annee ? (parseFloat(creance.montant)||0) : 0;
-  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&f.categorie!=="apport"&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
+  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
   const pctTva=Math.min(100,caAnnee/SEUIL_TVA_MAJ*100);
   const chargesActives=asArray(P.chargesFixes).filter(c=>!c.fin||c.fin>=curMK);
   const totalFixes=chargesActives.reduce((x,c)=>x+(parseFloat(c.ttc)||0),0);
