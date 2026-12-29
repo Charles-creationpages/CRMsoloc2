@@ -3049,6 +3049,7 @@ function FinancePage({user, leads, addToast, isMobile}){
   const [curMonth,setCurMonth]=useState(null);
   const [globalView,setGlobalView]=useState(false);
   const [formType,setFormType]=useState(null);
+  const [ayaForm,setAyaForm]=useState(null); // saisie du coût d'Aya (net, URSSAF, Malakoff, Helium)
   const [fLabel,setFLabel]=useState("");
   const [fAmount,setFAmount]=useState("");
   const [fTtc,setFTtc]=useState(false);
@@ -3351,6 +3352,16 @@ function FinancePage({user, leads, addToast, isMobile}){
   const openForm=(type)=>{ setEditId(null); setFormType(type); setFTtc(type==="in"); setFLabel(""); setFAmount(""); setFDate(""); setFNote(""); setFCat(null); };
   const openEdit=(f)=>{ setEditId(f.id); setFormType(f.type); setFLabel(f.label||""); setFAmount(String(f.amount||0)); setFTtc(false); setFDate(f.createdAt?String(f.createdAt).slice(0,10):""); setFNote(f.note||""); setFCat(f.categorie||null); };
   // Salaire d'Aya du mois affiché : formulaire pré-rempli, il ne reste que le « Coût global » du bulletin à saisir
+  // Coût d'Aya du mois = 4 montants variables, saisis en une fois (salaire net, URSSAF, Malakoff, Helium)
+  const openCoutAya=()=>setAyaForm({date:activeMonth===currentMK?todayKey():activeMonth+"-28", net:"", urssaf:"", malakoff:"", helium:""});
+  const saveCoutAya=()=>{
+    const num=(v)=>parseFloat(String(v||"").replace(",","."))||0;
+    const parts=[["Salaire net Aya",num(ayaForm.net)],["URSSAF — Aya",num(ayaForm.urssaf)],["Malakoff — Aya",num(ayaForm.malakoff)],["Prévoyance Aya (Helium)",num(ayaForm.helium)]].filter(p=>p[1]>0);
+    if(!parts.length){ addToast("Saisis au moins un montant","error"); return; }
+    const iso=new Date((ayaForm.date||todayKey())+"T12:00:00").toISOString();
+    Promise.all(parts.map(([label,v])=>fsAddDoc(fsCollection(db,"finance"),{type:"out",label,amount:round2(v),ttc:round2(v),pending:false,source:"manuel",leadId:null,entite:"soloc",categorie:"salaires",createdAt:iso,monthKey:monthKeyFromISO(iso)})))
+      .then(()=>{ addToast("✓ Coût d'Aya enregistré ("+eurFmt(parts.reduce((x,p)=>x+p[1],0))+")"); setAyaForm(null); }).catch(()=>addToast("Erreur d'enregistrement","error"));
+  };
   const openSalaireAya=()=>{ setEditId(null); setFormType("out"); setFTtc(false); setFLabel("Salaire Aya – coût global"); setFAmount(""); setFDate(activeMonth===currentMK?"":activeMonth+"-01"); setFNote(""); setFCat("salaires"); };
   const closeForm=()=>{ setFormType(null); setEditId(null); };
   const save=()=>{
@@ -3525,8 +3536,24 @@ function FinancePage({user, leads, addToast, isMobile}){
               <button className="btn btn-block" style={{background:"var(--green)",color:"#fff"}} onClick={()=>openForm("in")}><Ic n="plus" s={13}/>Entrée</button>
               <button className="btn btn-block" style={{background:"var(--red)",color:"#fff"}} onClick={()=>openForm("out")}><Ic n="minus" s={13}/>Dépense</button>
             </div>
-            {manqueSalaireAya&&!formType&&(
-              <button className="btn btn-g btn-block" style={{marginBottom:8,borderStyle:"dashed"}} onClick={openSalaireAya}><Ic n="plus" s={13}/>Salaire Aya – coût global ({monthLabel(activeMonth)})</button>
+            {espace==="soloc"&&!globalView&&contratAya&&!formType&&!ayaForm&&(
+              <button className="btn btn-g btn-block" style={{marginBottom:8,borderStyle:"dashed"}} onClick={openCoutAya}><Ic n="plus" s={13}/>Coût d'Aya — salaire net, URSSAF, Malakoff, Helium ({monthLabel(activeMonth)})</button>
+            )}
+            {ayaForm&&(
+              <div style={{background:"var(--surface)",border:"1.5px solid var(--border)",borderRadius:12,padding:14,marginBottom:16}}>
+                <div style={{fontSize:12,fontWeight:700,marginBottom:4}}>Coût d'Aya — montants payés (relevé Qonto)</div>
+                <div style={{fontSize:11,color:"var(--text3)",marginBottom:10}}>Chaque montant rempli devient une dépense « Salaires ». Laisse vide ce qui n'a pas encore été prélevé.</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+                  {[["net","Salaire net Aya"],["urssaf","URSSAF"],["malakoff","Malakoff"],["helium","Helium (prévoyance)"]].map(([k,lab])=>(
+                    <div key={k}><label className="fl">{lab} (€)</label><input className="fi" type="number" step="0.01" value={ayaForm[k]} onChange={e=>setAyaForm(p=>({...p,[k]:e.target.value}))}/></div>))}
+                  <div><label className="fl">Date</label><input className="fi" type="date" value={ayaForm.date} onChange={e=>setAyaForm(p=>({...p,date:e.target.value}))}/></div>
+                  <div style={{display:"flex",alignItems:"flex-end",fontSize:12,fontWeight:700}}>Total : {eurFmt(["net","urssaf","malakoff","helium"].reduce((x,k)=>x+(parseFloat(String(ayaForm[k]||"").replace(",","."))||0),0))}</div>
+                </div>
+                <div style={{display:"flex",gap:8,justifyContent:"flex-end",marginTop:10}}>
+                  <button className="btn btn-g" onClick={()=>setAyaForm(null)}>Annuler</button>
+                  <button className="btn btn-p" onClick={saveCoutAya}><Ic n="check" s={13}/>Enregistrer</button>
+                </div>
+              </div>
             )}
 
             {formType&&(
