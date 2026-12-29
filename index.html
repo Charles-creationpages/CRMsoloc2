@@ -3261,6 +3261,16 @@ function FinancePage({user, leads, addToast, isMobile}){
     ch.push({id:"paie_aya",label:"Bulletin de salaire Aya",ttc:16.8,taux:0,debut:"2026-09",fin:null,categorie:"salaires"});
     fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{chargesFixes:ch, seedComptableSepare:true}).catch(()=>{sepChargesRef.current=false;});
   },[loading,params]);
+  // Entrée : première partie de l'apport de Purple, 6 450 € reçus le 26/11/2026
+  const apportRef=useRef(false);
+  useEffect(()=>{
+    if(loading || !params || params.seedApportPurple1 || apportRef.current) return;
+    apportRef.current=true;
+    fsSetDoc(fsDocRef(db,"finance","apport_purple_1"),{
+      type:"in", label:"Apport Purple — 1re partie", amount:6450, ttc:6450, pending:false, source:"manuel", leadId:null,
+      entite:"soloc", categorie:"apport", createdAt:"2026-11-26T12:00:00.000Z", monthKey:"2026-11"
+    }).then(()=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),{seedApportPurple1:true})).catch(()=>{apportRef.current=false;});
+  },[loading,params]);
   const P = params || {debutSoloc:"2026-10-06", creancePurple:{montant:10818.34,recu:false}, tva:{regime:"franchise"}, chargesFixes:[]};
   const saveParams=(upd)=>fsUpdateDoc(fsDocRef(db,"finance","_parametres"),upd).then(()=>addToast("✓ Enregistré")).catch(()=>addToast("Erreur","error"));
   const mouvements = financeRaw.filter(f=>f.type==="in"||f.type==="out");
@@ -3310,7 +3320,7 @@ function FinancePage({user, leads, addToast, isMobile}){
   const SEUIL_TVA=Math.round(SEUIL_TVA_BASE*joursActivite/joursAn), SEUIL_TVA_MAJ=Math.round(SEUIL_TVA_MAJ_BASE*joursActivite/joursAn);
   // Le paiement de Purple compte dans le seuil de franchise (l'année où il est reçu)
   const purpleDansSeuil = creance.recu && String(creance.recuLe||"").slice(0,4)===annee ? (parseFloat(creance.montant)||0) : 0;
-  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
+  const caAnnee=solocMouv.filter(f=>f.type==="in"&&!f.pending&&f.categorie!=="apport"&&String(f.createdAt||"").slice(0,4)===annee).reduce((x,f)=>x+cash(f),0) + purpleDansSeuil;
   const pctTva=Math.min(100,caAnnee/SEUIL_TVA_MAJ*100);
   const chargesActives=asArray(P.chargesFixes).filter(c=>!c.fin||c.fin>=curMK);
   const totalFixes=chargesActives.reduce((x,c)=>x+(parseFloat(c.ttc)||0),0);
@@ -3626,6 +3636,7 @@ function FinancePage({user, leads, addToast, isMobile}){
                             ?<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#EFF6FF",color:"#1d4ed8"}}>AUTO · validé</span>
                             :<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"var(--surface2)",color:"var(--text2)"}}>MANUEL</span>}
                           {f.categorie==="creation"&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#E0F2FE",color:"#075985"}}>CRÉATION</span>}
+                          {f.categorie==="apport"&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#DCFCE7",color:"#166534"}}>APPORT PURPLE</span>}
                           {f.categorie==="salaires"&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"#F3E8FF",color:"#6b21a8"}}>SALAIRES</span>}
                           {f.pending&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"var(--orange-bg)",color:"#92400e"}}>à compléter</span>}
                           {f.attente&&<span style={{fontSize:9,fontWeight:700,padding:"2px 7px",borderRadius:20,background:"var(--surface2)",color:"var(--text2)"}} title="Compté dès que tu coches « Marquer payé » dans la colonne Validé">⏳ pas encore payé · non compté</span>}
